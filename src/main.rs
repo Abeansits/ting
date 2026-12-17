@@ -23,6 +23,8 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 
 #[derive(Parser)]
 #[command(name = "ting", version, about = "Multi-agent deliberation tool")]
@@ -854,7 +856,7 @@ fn cmd_list() -> Result<()> {
 
         let topic_display = abbreviate(&topic, 35);
 
-        println!("{:<32} {:<10} {}", id, status, topic_display);
+        println!("{} {:<10} {}", pad_column(id, 32), status, topic_display);
     }
 
     Ok(())
@@ -1196,7 +1198,7 @@ fn cmd_preset_list() -> Result<()> {
     for (name, cmd, is_custom) in &presets {
         let tag = if *is_custom { "custom" } else { "built-in" };
         let cmd_display = abbreviate(cmd, 45);
-        println!("{:<14} {:<9} {}", name, tag, cmd_display);
+        println!("{} {:<9} {}", pad_column(name, 14), tag, cmd_display);
     }
     println!(
         "{:<14} {:<9} (manual — writes files directly)",
@@ -1227,18 +1229,31 @@ fn cmd_preset_remove(name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Shorten list cells by Unicode scalar values, never by a UTF-8 byte offset.
+fn pad_column(text: &str, width: usize) -> String {
+    let padding = width.saturating_sub(text.width());
+    format!("{text}{:padding$}", "")
+}
+
 fn abbreviate(text: &str, limit: usize) -> String {
-    if text.chars().count() <= limit {
-        text.to_string()
-    } else {
-        format!(
-            "{}...",
-            text.chars()
-                .take(limit.saturating_sub(3))
-                .collect::<String>()
-        )
+    if text.width() <= limit {
+        return text.to_owned();
     }
+    if limit <= 3 {
+        return ".".repeat(limit);
+    }
+
+    let mut remaining = limit - 3;
+    let mut display = String::new();
+    for grapheme in text.graphemes(true) {
+        let width = grapheme.width();
+        if width > remaining {
+            break;
+        }
+        display.push_str(grapheme);
+        remaining -= width;
+    }
+    display.push_str("...");
+    display
 }
 
 #[cfg(test)]
@@ -1251,7 +1266,7 @@ mod cli_tests {
             for text in ["界".repeat(60), "🦀".repeat(60), "abcé".repeat(20)] {
                 let display = abbreviate(&text, limit);
                 assert!(display.ends_with("..."));
-                assert_eq!(display.chars().count(), limit);
+                assert_eq!(display.width(), limit);
             }
             assert_eq!(abbreviate("A short topic 🦀", limit), "A short topic 🦀");
             assert_eq!(abbreviate(&"x".repeat(limit), limit), "x".repeat(limit));
@@ -1260,5 +1275,24 @@ mod cli_tests {
                 format!("{}...", "x".repeat(limit - 3))
             );
         }
+    }
+
+    #[test]
+    fn abbreviations_keep_whole_graphemes_within_the_column_limit() {
+        assert_eq!(abbreviate("界", 1), ".");
+        assert_eq!(abbreviate("界界界", 5), "界...");
+        assert_eq!(abbreviate("a界界界", 5), "a...");
+        assert_eq!(abbreviate("e\u{301}xxxx", 4), "e\u{301}...");
+        assert_eq!(abbreviate("👩🏽‍💻xxxx", 5), "👩🏽‍💻...");
+        assert_eq!(abbreviate("👩🏽‍💻e\u{301}", 3), "👩🏽‍💻e\u{301}");
+    }
+
+    #[test]
+    fn column_padding_uses_display_width_without_clipping_names() {
+        assert_eq!(pad_column("abc", 4), "abc ");
+        assert_eq!(pad_column("界", 4), "界  ");
+        assert_eq!(pad_column("e\u{301}", 4), "e\u{301}   ");
+        assert_eq!(pad_column("👩🏽‍💻", 4), "👩🏽‍💻  ");
+        assert_eq!(pad_column("東京", 3), "東京");
     }
 }
