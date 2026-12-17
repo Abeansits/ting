@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Resumed-attempt event replay and archival of obsolete rounds/reports. Legacy
   sessions without execution records remain readable but cannot be safely resumed.
 
+### Fixed
+
+- `ting list` and `ting preset list` now pad names and IDs by terminal width
+  and shorten topics and commands without splitting accented characters or emoji.
+
 ## [0.5.0-rc.2] - 2026-09-19
 
 Follow-up preview containing export metadata escaping. Full live-model regression
